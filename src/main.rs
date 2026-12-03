@@ -16,14 +16,14 @@ use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
 
-use crate::library::{Draft, Kind, Store};
+use crate::library::{Draft, Kind, Removal, Store};
 
 const APP_NAME: &str = "Twck";
 
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
-    /// Open the GUI and review one or more AppImages or x86-64 executables for import.
+    /// Review AppImages or x86-64 executables in the Little Twck setup window.
     #[arg(long, value_name = "FILE", num_args = 0..)]
     open: Vec<PathBuf>,
 
@@ -132,7 +132,14 @@ fn run(cli: Cli) -> Result<()> {
         Some(Action::Remove {
             id,
             delete_appimage,
-        }) => println!("Removed {}", store.remove(&id, delete_appimage)?),
+        }) => {
+            let removal = if delete_appimage {
+                Removal::ManagedAppImage
+            } else {
+                Removal::KeepFiles
+            };
+            println!("Removed {}", store.remove(&id, removal)?);
+        }
     }
     Ok(())
 }

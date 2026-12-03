@@ -77,14 +77,31 @@ impl Transaction {
     }
 
     pub fn remove(&mut self, path: &Path) -> Result<()> {
+        self.stage_removal(path, false)
+    }
+
+    pub fn remove_directory(&mut self, path: &Path) -> Result<()> {
+        self.stage_removal(path, true)
+    }
+
+    fn stage_removal(&mut self, path: &Path, directory: bool) -> Result<()> {
         let metadata = match path.symlink_metadata() {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error.into()),
         };
         ensure!(
-            metadata.is_file(),
-            "{} is not a regular file",
+            if directory {
+                metadata.is_dir()
+            } else {
+                metadata.is_file()
+            },
+            "Expected {} at {}",
+            if directory {
+                "a directory"
+            } else {
+                "a regular file"
+            },
             path.display()
         );
         let backup = TempDir::new_in(parent(path)?)?;

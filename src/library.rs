@@ -2,7 +2,10 @@ use std::{
     env,
     fs::{self, File, OpenOptions},
     io::{self, ErrorKind},
-    os::unix::{fs::PermissionsExt, process::CommandExt},
+    os::unix::{
+        fs::{MetadataExt, PermissionsExt},
+        process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -79,7 +82,7 @@ impl Target {
         }
     }
 
-    fn path(&self) -> Option<&Path> {
+    pub fn path(&self) -> Option<&Path> {
         match self {
             Self::AppImage { path, .. } | Self::Native { path } => Some(path),
             Self::Web { .. } => None,
@@ -181,6 +184,13 @@ pub struct ExecutableSettings {
 struct Catalog {
     #[serde(default)]
     apps: Vec<Entry>,
+}
+
+pub enum Removal {
+    KeepFiles,
+    ManagedAppImage,
+    File(PathBuf),
+    Folder(PathBuf),
 }
 
 #[derive(Debug, Clone)]
@@ -643,7 +653,55 @@ impl Store {
         Ok(entry)
     }
 
-    pub fn remove(&self, id: &str, delete_appimage: bool) -> Result<String> {
+    pub fn executable_folder<'a>(&self, target: &'a Target) -> Option<&'a Path> {
+        let Target::Native { path } = target else {
+            return None;
+        };
+        let folder = path.parent()?;
+        let home = self.home.canonicalize().ok()?;
+        if !path.symlink_metadata().ok()?.is_file()
+            || folder.canonicalize().ok()?.as_path() != folder
+            || folder.metadata().ok()?.uid() != home.metadata().ok()?.uid()
+            || folder.components().count() < 3
+            || [
+                home.as_path(),
+                &self.config,
+                &self.data,
+                &self.applications,
+                &self.bin,
+                &self.executable,
+            ]
+            .iter()
+            .any(|path| {
+                path.starts_with(folder)
+                    || path
+                        .canonicalize()
+                        .is_ok_and(|path| path.starts_with(folder))
+            })
+        {
+            return None;
+        }
+        let shared_folders = [
+            ".cache",
+            ".config",
+            ".local",
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Music",
+            "Pictures",
+            "Public",
+            "Templates",
+            "Videos",
+            "bin",
+        ];
+        if shared_folders.iter().any(|name| folder == home.join(name)) {
+            return None;
+        }
+        Some(folder)
+    }
+
+    pub fn remove(&self, id: &str, removal: Removal) -> Result<String> {
         let _lock = self.lock()?;
         let mut entries = self.entries()?;
         let index = entries
@@ -652,15 +710,70 @@ impl Store {
             .context("App no longer exists")?;
         let entry = entries.remove(index);
         let mut transaction = Transaction::default();
-        if delete_appimage {
-            let Target::AppImage {
-                path,
-                managed: true,
-            } = &entry.target
-            else {
-                bail!("Only an AppImage moved by the manager can be deleted here");
-            };
-            transaction.remove(path)?;
+        let deletion = match &removal {
+            Removal::KeepFiles => None,
+            Removal::ManagedAppImage => {
+                let Target::AppImage {
+                    path,
+                    managed: true,
+                } = &entry.target
+                else {
+                    bail!(
+                        "Only an AppImage moved by the manager can be deleted with --delete-appimage"
+                    );
+                };
+                Some(path.as_path())
+            }
+            Removal::File(path) => {
+                ensure!(
+                    entry.target.path() == Some(path),
+                    "The app file changed. Reopen the remove dialog to review its current path."
+                );
+                Some(path.as_path())
+            }
+            Removal::Folder(path) => {
+                ensure!(
+                    self.executable_folder(&entry.target) == Some(path),
+                    "The executable folder changed or is a shared location. Choose file deletion instead."
+                );
+                Some(path.as_path())
+            }
+        };
+        if let Some(path) = deletion {
+            if path.symlink_metadata().is_ok() {
+                ensure!(
+                    path.canonicalize()? == path,
+                    "The path changed: {}",
+                    path.display()
+                );
+            }
+            ensure!(path != self.executable, "The file belongs to Twck");
+            let in_use = entries.iter().find(|other| {
+                [
+                    other.target.path(),
+                    other.working_directory.as_deref(),
+                    other.icon_override.as_deref(),
+                    other
+                        .launcher
+                        .as_ref()
+                        .and_then(|launcher| launcher.executable.as_deref()),
+                ]
+                .into_iter()
+                .flatten()
+                .any(|other_path| {
+                    let overlaps = |candidate: &Path| {
+                        candidate == path
+                            || matches!(removal, Removal::Folder(_)) && candidate.starts_with(path)
+                    };
+                    overlaps(other_path)
+                        || other_path
+                            .canonicalize()
+                            .is_ok_and(|resolved| overlaps(&resolved))
+                })
+            });
+            if let Some(other) = in_use {
+                bail!("{} is used by {}", path.display(), other.name);
+            }
         }
         remove_owned(
             &mut transaction,
@@ -676,6 +789,13 @@ impl Store {
         }
         self.remove_icon(&mut transaction, &entry)?;
         self.save_entries(&mut transaction, entries)?;
+        if let Some(path) = deletion {
+            let result = match &removal {
+                Removal::Folder(_) => transaction.remove_directory(path),
+                _ => transaction.remove(path),
+            };
+            result.with_context(|| format!("Could not delete {}", path.display()))?;
+        }
         transaction.commit();
         self.refresh_desktop_database();
         Ok(entry.name)
@@ -1207,4 +1327,111 @@ fn write_toml<T: Serialize>(transaction: &mut Transaction, path: &Path, data: &T
     transaction
         .write(path, toml::to_string_pretty(data)?.as_bytes(), 0o600, true)
         .with_context(|| format!("Could not save {}", path.display()))
+}
+
+#[cfg(test)]
+mod removal_tests {
+    use super::*;
+
+    fn test_store(home: &Path) -> Store {
+        Store {
+            home: home.to_owned(),
+            config: home.join("config"),
+            data: home.join("data"),
+            applications: home.join("applications"),
+            bin: home.join("bin"),
+            executable: home.join("twck"),
+        }
+    }
+
+    fn add_native(store: &Store, folder: &Path, filename: &str) -> Entry {
+        fs::create_dir_all(folder).unwrap();
+        let executable = folder.join(filename);
+        fs::copy(env::current_exe().unwrap(), &executable).unwrap();
+        store
+            .save(Draft::new(Kind::Native, executable.display().to_string()))
+            .unwrap()
+    }
+
+    #[test]
+    fn remove_can_keep_or_delete_the_executable() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_store(home.path());
+        let folder = home.path().join("tools");
+        let kept = add_native(&store, &folder, "keep.x86_64");
+        let deleted = add_native(&store, &folder, "delete.x86_64");
+
+        store.remove(&kept.id, Removal::KeepFiles).unwrap();
+        let path = deleted.target.path().unwrap();
+        store
+            .remove(&deleted.id, Removal::File(path.into()))
+            .unwrap();
+
+        assert!(kept.target.path().unwrap().is_file());
+        assert!(!path.exists());
+        assert!(store.entries().unwrap().is_empty());
+    }
+
+    #[test]
+    fn remove_only_deletes_a_folder_when_no_other_app_uses_it() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_store(home.path());
+        let folder = home.path().join("tool");
+        let first = add_native(&store, &folder, "first.x86_64");
+        let second = add_native(&store, &folder, "second.x86_64");
+        let resource = folder.join("resource.txt");
+        fs::write(&resource, "app resource").unwrap();
+
+        assert!(
+            store
+                .remove(&first.id, Removal::Folder(folder.clone()))
+                .is_err()
+        );
+        assert_eq!(store.entries().unwrap().len(), 2);
+        assert!(resource.is_file());
+
+        store.remove(&second.id, Removal::KeepFiles).unwrap();
+        store
+            .remove(&first.id, Removal::Folder(folder.clone()))
+            .unwrap();
+
+        assert!(!folder.exists());
+        assert!(store.entries().unwrap().is_empty());
+    }
+
+    #[test]
+    fn remove_can_delete_an_appimage_kept_in_place() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_store(home.path());
+        let path = home.path().join("Tool.AppImage");
+        let mut header = [0; 20];
+        header[..4].copy_from_slice(b"\x7fELF");
+        header[8..11].copy_from_slice(b"AI\x01");
+        fs::write(&path, header).unwrap();
+        let entry = store
+            .save(Draft::new(Kind::AppImage, path.display().to_string()))
+            .unwrap();
+
+        store
+            .remove(&entry.id, Removal::File(path.clone()))
+            .unwrap();
+
+        assert!(!path.exists());
+        assert!(store.entries().unwrap().is_empty());
+    }
+
+    #[test]
+    fn remove_refuses_to_delete_the_home_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_store(home.path());
+        let entry = add_native(&store, home.path(), "tool.x86_64");
+
+        assert!(
+            store
+                .remove(&entry.id, Removal::Folder(home.path().into()))
+                .is_err()
+        );
+        assert!(entry.target.path().unwrap().is_file());
+        assert_eq!(store.entries().unwrap().len(), 1);
+    }
 }

@@ -48,7 +48,7 @@ Set the version in `Cargo.toml`, update `Cargo.lock`, and push a matching Git ta
 
 ## Manage apps
 
-Choose **Add app**, select an app type, and choose a file or enter a URL. Your file manager can offer **Open With → Twck** for AppImages and files ending in `.x86_64`. The manager reads the file header to distinguish an AppImage from an x86-64 Linux executable. You can also use `twck --open` to review several files in sequence.
+Choose **Add app**, select an app type, and choose a file or enter a URL. Your file manager can offer **Open With → Twck** for AppImages and files ending in `.x86_64`. This opens **Little Twck**, a compact setup window. Choose **Save** to add the app or **Save and Open** to add and launch it. The window closes after the last file. Twck reads each file header to distinguish AppImages from x86-64 Linux executables. Use `twck --open` with several file paths to review them in sequence.
 
 | App type | Import and launch behavior |
 | --- | --- |
@@ -58,7 +58,7 @@ Choose **Add app**, select an app type, and choose a file or enter a URL. Your f
 
 The **Terminal command** field creates an optional command for the entry, such as `notes`. Arguments passed to it are forwarded to the app. The **Launch arguments** field sets arguments to use every time a local app starts. For a multi-word argument, use quotes, for example `--profile "Work notes"`.
 
-Use the library toolbar to search by name, description, or terminal command and switch between list and grid. Click an entry to edit it, or right-click to launch it. **Remove** in the editor deletes the entry, its menu launcher, and its terminal command. If Twck moved an AppImage into its managed directory, you can also choose to delete the file.
+Use the library toolbar to search by name, description, or terminal command and switch between list and grid. Click an entry to edit it, or right-click to launch it. **Remove** in the editor deletes the entry, its menu launcher, and its terminal command. Tick the file deletion checkbox to also delete the AppImage or executable. For a native executable in an eligible folder, a second checkbox deletes its containing folder and everything inside it. Review the displayed paths before confirming.
 
 Drag the sidebar edge to change its width. Drag it inward past the labels to collapse it to icons, or use the toggle at the top.
 

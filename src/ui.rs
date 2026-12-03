@@ -11,7 +11,7 @@ use ely_core::{
     Assets,
     buttons::{Button, ButtonVariant, IconButton, SegmentedControl},
     feedback::EmptyState,
-    forms::{FormField, Input, InputEvent, Switch, TextInput},
+    forms::{Checkbox, FormField, Input, InputEvent, Switch, TextInput},
     layout::Section,
     navigation::NavItem,
     primitives::{FocusScope, Icon, IconName},
@@ -31,10 +31,12 @@ use crate::{
     config::{Preferences, View},
     desktop::ID,
     font_picker::{FontChanged, FontPicker},
-    library::{Draft, Entry, Kind, Settings, Store, Target},
+    library::{Draft, Entry, Kind, Removal, Settings, Store},
     updates::{self, Update},
     widgets::{app_icon, brand_icon},
 };
+
+const QUICK_ADD_TITLE: &str = "Little Twck";
 
 pub fn run(store: Store, paths: Vec<PathBuf>) -> Result<()> {
     let startup_error = Rc::new(RefCell::new(None));
@@ -48,20 +50,26 @@ pub fn run(store: Store, paths: Vec<PathBuf>) -> Result<()> {
                 return;
             }
             Theme::set_mode_now(Mode::Dark, cx);
-            let bounds = Bounds::centered(None, size(px(840.), px(700.)), cx);
+            let quick_add = !paths.is_empty();
+            let (title, width, height, min_width, min_height) = if quick_add {
+                (QUICK_ADD_TITLE, 500., 580., 400., 340.)
+            } else {
+                (APP_NAME, 840., 700., 660., 480.)
+            };
+            let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
             let window = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(660.), px(480.))),
+                    window_min_size: Some(size(px(min_width), px(min_height))),
                     titlebar: Some(TitlebarOptions {
-                        title: Some(APP_NAME.into()),
+                        title: Some(title.into()),
                         ..TitlebarOptions::default()
                     }),
                     app_id: Some(ID.into()),
                     ..WindowOptions::default()
                 },
                 |window, cx| {
-                    window.set_window_title(APP_NAME);
+                    window.set_window_title(title);
                     cx.new(|cx| Manager::new(store, paths.into(), window, cx))
                 },
             );
@@ -91,7 +99,11 @@ enum Page {
     Library,
     Edit(Box<Form>),
     Settings(Box<SettingsForm>),
-    Remove(Box<Form>),
+    Remove {
+        form: Box<Form>,
+        delete_file: bool,
+        delete_folder: bool,
+    },
 }
 
 enum UpdateStatus {
@@ -108,6 +120,7 @@ struct Manager {
     filter: Option<Kind>,
     search: Entity<TextInput>,
     queue: VecDeque<PathBuf>,
+    quick_add: bool,
     toast: Option<Toast>,
     preferences: Preferences,
     sidebar_drag: Option<(gpui::Pixels, f32)>,
@@ -190,6 +203,7 @@ impl Manager {
             }
         })
         .detach();
+        let quick_add = !queue.is_empty();
         let preferences = store.preferences().unwrap_or_default();
         let clock = cx.background_executor().clone();
         cx.spawn_in(window, async move |view, cx| {
@@ -207,7 +221,7 @@ impl Manager {
                     let Some(toast) = &mut this.toast else {
                         return animating;
                     };
-                    if toast.paused {
+                    if this.quick_add || toast.paused {
                         return animating;
                     }
                     let now = Instant::now();
@@ -246,6 +260,7 @@ impl Manager {
             filter: None,
             search,
             queue,
+            quick_add,
             toast: appearance_error
                 .as_ref()
                 .map(|error| Toast::new(format!("Appearance: {error}"), true)),
@@ -270,13 +285,22 @@ impl Manager {
             .detach();
         let view = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
-            let _ = view.update(cx, |this, cx| this.flush_setting(window, cx));
-            true
+            view.update(cx, |this, cx| {
+                if this.quick_add && this.busy {
+                    return false;
+                }
+                this.flush_setting(window, cx);
+                true
+            })
+            .unwrap_or(true)
         });
-        this.reload();
         this.focus.focus(window, cx);
-        this.next_import(window, cx);
-        this.check_for_update(window, cx);
+        if quick_add {
+            this.next_import(window, cx);
+        } else {
+            this.reload();
+            this.check_for_update(window, cx);
+        }
         this
     }
 
@@ -437,7 +461,7 @@ impl Manager {
         cx.notify();
     }
 
-    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn save(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Page::Edit(form) = &self.page else { return };
         let draft = match form.read(cx) {
             Ok(draft) => draft,
@@ -447,12 +471,30 @@ impl Manager {
                 return;
             }
         };
+        if self.quick_add {
+            self.toast = None;
+        }
         let store = self.store.clone();
         self.perform(
             window,
             cx,
-            move || store.save(draft),
-            |this, app, window, cx| {
+            move || {
+                let app = store.save(draft)?;
+                let launch = if open {
+                    store.launch(&app.id, &[], false)
+                } else {
+                    Ok(())
+                };
+                Ok((app, launch))
+            },
+            |this, (app, launch), window, cx| {
+                if this.quick_add {
+                    if let Err(error) = launch {
+                        this.error(error.context(format!("Saved {}", app.name)));
+                    }
+                    this.finish_import(window, cx);
+                    return;
+                }
                 if let Some(icon) = app.icon {
                     ImageSource::from(icon).remove_asset(cx);
                 }
@@ -652,17 +694,30 @@ impl Manager {
         }
     }
 
-    fn remove(&mut self, delete_file: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Page::Remove(form) = &self.page else {
+    fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Page::Remove {
+            form,
+            delete_file,
+            delete_folder,
+        } = &self.page
+        else {
             return;
         };
         let Some(entry) = &form.entry else { return };
         let id = entry.id.clone();
+        let removal = match entry.target.path() {
+            Some(path) if *delete_folder => {
+                let Some(folder) = path.parent() else { return };
+                Removal::Folder(folder.to_owned())
+            }
+            Some(path) if *delete_file => Removal::File(path.to_owned()),
+            _ => Removal::KeepFiles,
+        };
         let store = self.store.clone();
         self.perform(
             window,
             cx,
-            move || store.remove(&id, delete_file),
+            move || store.remove(&id, removal),
             |this, name, _, _| {
                 this.toast = Some(Toast::new(format!("Removed {name}"), false));
                 this.reload();
@@ -781,7 +836,11 @@ impl Manager {
     fn page_width(&self, window: &Window) -> f32 {
         let layout = &self.appearance.layout;
         (f32::from(window.viewport_size().width)
-            - self.visible_sidebar_width()
+            - if self.quick_add {
+                0.
+            } else {
+                self.visible_sidebar_width()
+            }
             - 2. * layout.page_padding
             - 2. * self.appearance.borders.window_width)
             .clamp(1., layout.content_width)
@@ -1217,17 +1276,24 @@ impl Manager {
             }
         };
         self.column()
-            .child(
-                self.row()
-                    .child(
-                        IconButton::new("back", IconName::ArrowLeft)
-                            .variant(ButtonVariant::Ghost)
-                            .tooltip("Back")
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
-                    )
-                    .child(self.heading(title)),
-            )
+            .when(self.quick_add, |this| {
+                this.gap(px(self.appearance.layout.spacing))
+            })
+            .when(!self.quick_add, |this| {
+                this.child(
+                    self.row()
+                        .child(
+                            IconButton::new("back", IconName::ArrowLeft)
+                                .variant(ButtonVariant::Ghost)
+                                .tooltip("Back")
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.cancel(window, cx)),
+                                ),
+                        )
+                        .child(self.heading(title)),
+                )
+            })
             .when(new && !form.from_file_manager, |this| {
                 this.child(self.row().children(Kind::ALL.map(|kind| {
                     Button::new(kind.label(), kind.label())
@@ -1368,48 +1434,56 @@ impl Manager {
                         cx,
                     ))
             })
-            .child(
-                self.row()
-                    .child(
-                        Button::new(
-                            "save-app",
-                            if self.busy {
-                                "Saving…"
-                            } else if new {
-                                "Add app"
-                            } else {
-                                "Save changes"
-                            },
-                        )
-                        .primary()
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-                    )
-                    .child(
-                        Button::new("cancel-app", "Cancel")
-                            .variant(ButtonVariant::Ghost)
+            .when(!self.quick_add, |this| {
+                this.child(
+                    self.row()
+                        .child(
+                            Button::new(
+                                "save-app",
+                                if self.busy {
+                                    "Saving…"
+                                } else if new {
+                                    "Add app"
+                                } else {
+                                    "Save changes"
+                                },
+                            )
+                            .primary()
                             .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.cancel(window, cx);
-                            })),
-                    )
-                    .child(div().flex_1())
-                    .when(form.entry.is_some(), |this| {
-                        this.child(
-                            Button::new("remove-app", "Remove app")
-                                .variant(ButtonVariant::Danger)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.save(false, window, cx)),
+                            ),
+                        )
+                        .child(
+                            Button::new("cancel-app", "Cancel")
+                                .variant(ButtonVariant::Ghost)
                                 .disabled(self.busy)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Page::Edit(form) =
-                                        std::mem::replace(&mut this.page, Page::Library)
-                                    {
-                                        this.page = Page::Remove(form);
-                                    }
-                                    cx.notify();
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.cancel(window, cx);
                                 })),
                         )
-                    }),
-            )
+                        .child(div().flex_1())
+                        .when(form.entry.is_some(), |this| {
+                            this.child(
+                                Button::new("remove-app", "Remove app")
+                                    .variant(ButtonVariant::Danger)
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Page::Edit(form) =
+                                            std::mem::replace(&mut this.page, Page::Library)
+                                        {
+                                            this.page = Page::Remove {
+                                                form,
+                                                delete_file: false,
+                                                delete_folder: false,
+                                            };
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                        }),
+                )
+            })
     }
 
     fn choose_move(&mut self, move_appimage: bool, cx: &mut Context<Self>) {
@@ -1751,8 +1825,20 @@ impl Manager {
         cx.notify();
     }
 
-    fn confirm_remove(&self, app: &Entry, cx: &mut Context<Self>) -> impl IntoElement {
-        let can_delete = matches!(app.target, Target::AppImage { managed: true, .. });
+    fn confirm_remove(
+        &self,
+        app: &Entry,
+        delete_file: bool,
+        delete_folder: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let folder = self.store.executable_folder(&app.target);
+        let file_label = match app.target.kind() {
+            Kind::AppImage => "Also delete the AppImage",
+            _ => "Also delete the executable",
+        };
+        let view = cx.weak_entity();
+        let folder_view = view.clone();
         self.column()
             .child(self.heading(format!("Remove {}?", app.name)))
             .child(
@@ -1760,43 +1846,71 @@ impl Manager {
                     .text_color(self.appearance.colors.text_muted.hsla())
                     .child("The app’s menu launcher and terminal command will be removed."),
             )
-            .when(can_delete, |this| {
+            .when_some(app.target.path(), |this, path| {
                 this.child(
-                    div()
-                        .text_color(self.appearance.colors.text_muted.hsla())
-                        .text_sm()
-                        .child(format!("AppImage file: {}", app.target.display())),
+                    self.column()
+                        .gap_1()
+                        .child(
+                            Checkbox::new("delete-file", delete_file)
+                                .label(file_label)
+                                .disabled(self.busy)
+                                .on_change(move |checked, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        if let Page::Remove {
+                                            delete_file,
+                                            delete_folder,
+                                            ..
+                                        } = &mut this.page
+                                        {
+                                            *delete_file = checked;
+                                            if !checked {
+                                                *delete_folder = false;
+                                            }
+                                            cx.notify();
+                                        }
+                                    });
+                                }),
+                        )
+                        .child(self.setting_note(path.display().to_string())),
+                )
+            })
+            .when_some(folder.filter(|_| delete_file), |this, folder| {
+                this.child(
+                    self.column()
+                        .gap_1()
+                        .child(
+                            Checkbox::new("delete-folder", delete_folder)
+                                .label("Also delete the containing folder and all its contents")
+                                .disabled(self.busy)
+                                .on_change(move |checked, _, cx| {
+                                    let _ = folder_view.update(cx, |this, cx| {
+                                        if let Page::Remove { delete_folder, .. } = &mut this.page {
+                                            *delete_folder = checked;
+                                            cx.notify();
+                                        }
+                                    });
+                                }),
+                        )
+                        .child(self.setting_note(folder.display().to_string())),
                 )
             })
             .child(
                 self.row()
                     .child(
                         Button::new(
-                            "keep-remove",
-                            if can_delete {
-                                "Remove and keep file"
+                            "confirm-remove",
+                            if delete_folder {
+                                "Remove app and delete folder"
+                            } else if delete_file {
+                                "Remove app and delete file"
                             } else {
                                 "Remove app"
                             },
                         )
                         .variant(ButtonVariant::Danger)
                         .disabled(self.busy)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.remove(false, window, cx)),
-                        ),
+                        .on_click(cx.listener(|this, _, window, cx| this.remove(window, cx))),
                     )
-                    .when(can_delete, |this| {
-                        this.child(
-                            Button::new("delete-remove", "Remove and delete file")
-                                .variant(ButtonVariant::Danger)
-                                .disabled(self.busy)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.remove(true, window, cx)
-                                    }),
-                                ),
-                        )
-                    })
                     .child(
                         Button::new("cancel-remove", "Cancel")
                             .variant(ButtonVariant::Ghost)
@@ -1878,13 +1992,72 @@ impl Manager {
         }
     }
 
+    fn finish_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.next_import(window, cx);
+        if matches!(self.page, Page::Library) && self.toast.is_none() {
+            window.remove_window();
+        }
+    }
+
+    fn import_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let editing = matches!(self.page, Page::Edit(_));
+        self.column()
+            .flex_none()
+            .p(px(self.appearance.layout.page_padding))
+            .border_t_1()
+            .border_color(self.appearance.colors.border.outer.hsla())
+            .when_some(self.toast.as_ref(), |this, toast| {
+                this.child(
+                    div()
+                        .text_sm()
+                        .text_color(self.appearance.colors.error.hsla())
+                        .child(toast.message.clone()),
+                )
+            })
+            .child(
+                self.row()
+                    .justify_end()
+                    .flex_wrap()
+                    .child(
+                        Button::new("cancel-import", if editing { "Cancel" } else { "Close" })
+                            .variant(ButtonVariant::Ghost)
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
+                    )
+                    .when(editing, |this| {
+                        this.child(
+                            Button::new("save-import", if self.busy { "Saving…" } else { "Save" })
+                                .primary()
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.save(false, window, cx)),
+                                ),
+                        )
+                        .child(
+                            Button::new("save-open-import", "Save and Open")
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.save(true, window, cx)),
+                                ),
+                        )
+                    }),
+            )
+    }
+
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
+        if self.quick_add {
+            self.toast = None;
+            self.finish_import(window, cx);
+            cx.notify();
+            return;
+        }
         match &self.page {
-            Page::Remove(..) => {
-                if let Page::Remove(form) = std::mem::replace(&mut self.page, Page::Library) {
+            Page::Remove { .. } => {
+                if let Page::Remove { form, .. } = std::mem::replace(&mut self.page, Page::Library)
+                {
                     self.page = Page::Edit(form);
                     self.focus.focus(window, cx);
                 }
@@ -1923,7 +2096,7 @@ impl Manager {
         let focus_free = window.focused(cx).is_none_or(|handle| handle == self.focus);
         match event.keystroke.key.as_str() {
             "enter" if !modifiers.modified() && focus_free => match self.page {
-                Page::Edit(_) => self.save(window, cx),
+                Page::Edit(_) => self.save(false, window, cx),
                 Page::Settings(_) => self.flush_setting(window, cx),
                 _ => return,
             },
@@ -1947,20 +2120,22 @@ impl Manager {
             return;
         }
         match key {
-            "escape" if !matches!(self.page, Page::Library) => self.cancel(window, cx),
+            "escape" if self.quick_add || !matches!(self.page, Page::Library) => {
+                self.cancel(window, cx)
+            }
             "escape" if self.toast.is_some() => {
                 self.toast = None;
                 cx.notify();
             }
-            "b" => {
+            "b" if !self.quick_add => {
                 self.toggle_sidebar(cx);
             }
-            "n" if matches!(self.page, Page::Library) => self.add(window, cx),
-            "f" if matches!(self.page, Page::Library) => {
+            "n" if !self.quick_add && matches!(self.page, Page::Library) => self.add(window, cx),
+            "f" if !self.quick_add && matches!(self.page, Page::Library) => {
                 window.focus(&self.search.read(cx).focus().clone(), cx);
             }
             "enter" => match self.page {
-                Page::Edit(_) => self.save(window, cx),
+                Page::Edit(_) => self.save(false, window, cx),
                 Page::Settings(_) => self.flush_setting(window, cx),
                 _ => return,
             },
@@ -2049,12 +2224,19 @@ impl Render for Manager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let width = self.page_width(window);
         let body = match &self.page {
+            Page::Library if self.quick_add => div().into_any_element(),
             Page::Library => self.library(width, window, cx).into_any_element(),
             Page::Edit(form) => self.editor(form, cx).into_any_element(),
             Page::Settings(form) => self.settings(form, cx).into_any_element(),
-            Page::Remove(form) => self
+            Page::Remove {
+                form,
+                delete_file,
+                delete_folder,
+            } => self
                 .confirm_remove(
                     form.entry.as_ref().expect("remove opened for a saved app"),
+                    *delete_file,
+                    *delete_folder,
                     cx,
                 )
                 .into_any_element(),
@@ -2094,7 +2276,7 @@ impl Render for Manager {
                 gpui::MouseButton::Left,
                 cx.listener(|this, _, _, cx| this.finish_resize(cx)),
             )
-            .child(self.sidebar(cx))
+            .when(!self.quick_add, |this| this.child(self.sidebar(cx)))
             .child(
                 div()
                     .relative()
@@ -2130,8 +2312,11 @@ impl Render for Manager {
                                     .child(body),
                             ),
                     )
-                    .when_some(self.toast.as_ref(), |this, toast| {
-                        this.child(self.toast_widget(toast, cx))
+                    .when(self.quick_add, |this| this.child(self.import_footer(cx)))
+                    .when(!self.quick_add, |this| {
+                        this.when_some(self.toast.as_ref(), |this, toast| {
+                            this.child(self.toast_widget(toast, cx))
+                        })
                     }),
             )
             .when_some(self.color_picker.as_ref(), |this, picker| {
