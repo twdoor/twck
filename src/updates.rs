@@ -1,5 +1,8 @@
 use std::{
     cmp::Ordering,
+    fs::{self, File, Permissions},
+    os::unix::fs::PermissionsExt,
+    path::Path,
     process::{Command, Stdio},
 };
 
@@ -7,16 +10,22 @@ use anyhow::{Context, Result, ensure};
 use semver::Version;
 use serde::Deserialize;
 
+use crate::{appimage::detect_executable, library::Kind};
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const API: &str = "https://api.github.com/repos/twdoor/twck/releases";
 const RELEASE_PAGE: &str = "https://github.com/twdoor/twck/releases/tag";
+const DOWNLOAD: &str = "https://github.com/twdoor/twck/releases/download";
+const CHECKSUMS: &str = "SHA256SUMS";
 const ASSET: &str = "Twck-x86_64.AppImage";
 const PAGE_SIZE: usize = 100;
 
+#[derive(Clone)]
 pub struct Update {
     pub version: Version,
     pub url: String,
+    pub can_verify: bool,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +91,150 @@ pub fn check(include_prereleases: bool) -> Result<Option<Update>> {
     Ok(latest)
 }
 
+pub fn is_appimage(path: &Path) -> bool {
+    matches!(detect_executable(path), Ok(Kind::AppImage))
+}
+
+pub fn install(update: &Update, appimage: &Path) -> Result<()> {
+    ensure!(update.can_verify, "This release has no checksum");
+    let target = appimage
+        .canonicalize()
+        .context("Could not locate the running AppImage")?;
+    ensure!(
+        is_appimage(&target),
+        "In-app updates require the Twck AppImage"
+    );
+    let parent = target
+        .parent()
+        .context("The AppImage has no parent directory")?;
+    let staging = tempfile::tempdir_in(parent)
+        .with_context(|| format!("Could not write to {}", parent.display()))?;
+    let checksums = staging.path().join(CHECKSUMS);
+    let candidate = staging.path().join(ASSET);
+    let base = format!("{DOWNLOAD}/v{}", update.version);
+
+    download(&base, CHECKSUMS, &checksums, "16384")?;
+    download(&base, ASSET, &candidate, "536870912")?;
+    verify_checksum(&candidate, &fs::read_to_string(checksums)?)?;
+    fs::set_permissions(&candidate, Permissions::from_mode(0o755))?;
+    ensure!(
+        appimage_version(&candidate)? == update.version,
+        "The downloaded AppImage version does not match the selected release"
+    );
+    File::open(&candidate)?.sync_all()?;
+
+    // Use the same directory lock as install.sh before replacing the launcher in place.
+    let directory = File::open(parent)?;
+    directory.lock()?;
+    ensure!(
+        appimage.canonicalize()? == target && is_appimage(&target),
+        "The Twck AppImage moved or changed during the update"
+    );
+    match appimage_version(&target)?.cmp_precedence(&update.version) {
+        Ordering::Greater => {
+            anyhow::bail!("A newer Twck version is already installed. Restart Twck.")
+        }
+        Ordering::Equal => return Ok(()),
+        Ordering::Less => {}
+    }
+    fs::rename(candidate, &target).context("Could not replace the Twck AppImage")?;
+    Ok(())
+}
+
+pub fn restart(appimage: &Path) -> Result<()> {
+    appimage_command(appimage)
+        .spawn()
+        .context("Could not restart Twck")?;
+    Ok(())
+}
+
+fn appimage_command(path: &Path) -> Command {
+    let mut command = Command::new(path);
+    command
+        .env_remove("APPDIR")
+        .env_remove("APPIMAGE")
+        .env_remove("ARGV0")
+        .env_remove("OWD")
+        .stdin(Stdio::null());
+    command
+}
+
+fn appimage_version(path: &Path) -> Result<Version> {
+    let output = appimage_command(path)
+        .env("APPIMAGE_EXTRACT_AND_RUN", "1")
+        .arg("--version")
+        .output()
+        .context("Could not run the Twck AppImage")?;
+    ensure!(output.status.success(), "The Twck AppImage failed to run");
+    let version = std::str::from_utf8(&output.stdout)?
+        .trim()
+        .strip_prefix("twck ")
+        .context("The AppImage did not report a Twck version")?;
+    Ok(Version::parse(version)?)
+}
+
+fn download(base: &str, asset: &str, path: &Path, max_size: &str) -> Result<()> {
+    let output = Command::new("curl")
+        .args([
+            "--disable",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "300",
+            "--retry",
+            "2",
+            "--max-filesize",
+            max_size,
+            "--output",
+        ])
+        .arg(path)
+        .arg(format!("{base}/{asset}"))
+        .stdin(Stdio::null())
+        .output()
+        .context("Could not run curl")?;
+    ensure!(
+        output.status.success(),
+        "Could not download {asset}: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    Ok(())
+}
+
+fn verify_checksum(candidate: &Path, checksums: &str) -> Result<()> {
+    let expected = checksums
+        .lines()
+        .find_map(|line| {
+            let (hash, name) = line.split_once(char::is_whitespace)?;
+            (name.trim_start().trim_start_matches('*') == ASSET
+                && hash.len() == 64
+                && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .then_some(hash)
+        })
+        .context("The release has no valid AppImage checksum")?;
+    let output = Command::new("sha256sum")
+        .arg("--")
+        .arg(candidate)
+        .stdin(Stdio::null())
+        .output()
+        .context("Could not run sha256sum")?;
+    let actual = std::str::from_utf8(&output.stdout)?
+        .split_whitespace()
+        .next();
+    ensure!(
+        output.status.success() && actual.is_some_and(|hash| hash.eq_ignore_ascii_case(expected)),
+        "The AppImage checksum did not match"
+    );
+    Ok(())
+}
+
 impl Release {
     fn update(self, installed: &Version, include_prereleases: bool) -> Option<Update> {
         let version = Version::parse(self.tag_name.strip_prefix('v')?).ok()?;
@@ -98,6 +251,10 @@ impl Release {
         Some(Update {
             version,
             url: format!("{RELEASE_PAGE}/{}", self.tag_name),
+            can_verify: self
+                .assets
+                .iter()
+                .any(|asset| asset.name == CHECKSUMS && asset.state == "uploaded"),
         })
     }
 }
@@ -151,6 +308,38 @@ mod tests {
         );
         let installed = Version::parse("1.3.0-rc.1")?;
         assert!(release("v1.3.0", false).update(&installed, false).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn only_enables_install_for_releases_with_uploaded_checksums() -> Result<()> {
+        let installed = Version::parse("1.0.0")?;
+        assert!(
+            !release("v2.0.0", false)
+                .update(&installed, false)
+                .unwrap()
+                .can_verify
+        );
+
+        let mut candidate = release("v2.0.0", false);
+        candidate.assets.push(Asset {
+            name: CHECKSUMS.into(),
+            state: "uploaded".into(),
+        });
+        assert!(candidate.update(&installed, false).unwrap().can_verify);
+        Ok(())
+    }
+
+    #[test]
+    fn verifies_the_checksum_for_the_appimage_asset() -> Result<()> {
+        let file = tempfile::NamedTempFile::new()?;
+        fs::write(file.path(), b"abc")?;
+        let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        let checksums = format!("{hash}  other-file\n{hash}  {ASSET}\n");
+        verify_checksum(file.path(), &checksums)?;
+        assert!(verify_checksum(file.path(), &format!("{hash}  other-file")).is_err());
+        fs::write(file.path(), b"changed")?;
+        assert!(verify_checksum(file.path(), &checksums).is_err());
         Ok(())
     }
 

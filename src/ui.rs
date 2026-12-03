@@ -109,7 +109,9 @@ enum Page {
 enum UpdateStatus {
     Checking,
     Current,
-    Available(Update),
+    Available(Update, Option<String>),
+    Installing,
+    Installed(semver::Version),
     Failed(String),
 }
 
@@ -136,6 +138,7 @@ struct Manager {
     appearance_revision: u64,
     pending_setting: Option<(TextSetting, gpui::Task<()>)>,
     appearance_error: Option<String>,
+    is_appimage: bool,
     update_status: UpdateStatus,
     update_task: Option<gpui::Task<()>>,
 }
@@ -253,6 +256,7 @@ impl Manager {
             }
         })
         .detach();
+        let is_appimage = updates::is_appimage(store.executable_path());
         let mut this = Self {
             store,
             apps: Vec::new(),
@@ -278,6 +282,7 @@ impl Manager {
             appearance_revision: 0,
             pending_setting: None,
             appearance_error,
+            is_appimage,
             update_status: UpdateStatus::Checking,
             update_task: None,
         };
@@ -286,7 +291,9 @@ impl Manager {
         let view = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             view.update(cx, |this, cx| {
-                if this.quick_add && this.busy {
+                if (this.quick_add && this.busy)
+                    || matches!(this.update_status, UpdateStatus::Installing)
+                {
                     return false;
                 }
                 this.flush_setting(window, cx);
@@ -305,6 +312,9 @@ impl Manager {
     }
 
     fn check_for_update(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.update_pending_restart() {
+            return;
+        }
         self.update_status = UpdateStatus::Checking;
         let include_prereleases = self.preferences.include_prereleases;
         let task = cx.background_spawn(async move { updates::check(include_prereleases) });
@@ -312,7 +322,7 @@ impl Manager {
             let result = task.await;
             let _ = view.update_in(cx, |this, _, cx| {
                 this.update_status = match result {
-                    Ok(Some(update)) => UpdateStatus::Available(update),
+                    Ok(Some(update)) => UpdateStatus::Available(update, None),
                     Ok(None) => UpdateStatus::Current,
                     Err(error) => UpdateStatus::Failed(error.to_string()),
                 };
@@ -323,6 +333,9 @@ impl Manager {
     }
 
     fn set_include_prereleases(&mut self, include: bool, window: &Window, cx: &mut Context<Self>) {
+        if self.update_pending_restart() {
+            return;
+        }
         let previous = self.preferences.include_prereleases;
         self.preferences.include_prereleases = include;
         if let Err(error) = self.store.save_preferences(&self.preferences) {
@@ -332,6 +345,54 @@ impl Manager {
             return;
         }
         self.check_for_update(window, cx);
+    }
+
+    fn update_pending_restart(&self) -> bool {
+        matches!(
+            self.update_status,
+            UpdateStatus::Installing | UpdateStatus::Installed(_)
+        )
+    }
+
+    fn install_update(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let UpdateStatus::Available(update, _) = &self.update_status else {
+            return;
+        };
+        if !self.is_appimage || !update.can_verify {
+            return;
+        }
+        let update = update.clone();
+        let executable = self.store.executable_path().to_owned();
+        self.update_status = UpdateStatus::Installing;
+        let task = cx.background_spawn(async move {
+            let result = updates::install(&update, &executable);
+            (update, result)
+        });
+        self.update_task = Some(cx.spawn_in(window, async move |view, cx| {
+            let (update, result) = task.await;
+            let _ = view.update_in(cx, |this, _, cx| {
+                this.update_status = match result {
+                    Ok(()) => UpdateStatus::Installed(update.version),
+                    Err(error) => UpdateStatus::Available(update, Some(format!("{error:#}"))),
+                };
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn restart_after_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || !matches!(self.update_status, UpdateStatus::Installed(_)) {
+            return;
+        }
+        self.flush_setting(window, cx);
+        match updates::restart(self.store.executable_path()) {
+            Ok(()) => cx.quit(),
+            Err(error) => {
+                self.error(error);
+                cx.notify();
+            }
+        }
     }
 
     fn reload(&mut self) {
@@ -1605,23 +1666,64 @@ impl Manager {
     }
 
     fn update_notice(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let UpdateStatus::Available(update) = &self.update_status else {
-            return None;
+        let notice = match &self.update_status {
+            UpdateStatus::Available(update, error) => {
+                let can_install = self.is_appimage && update.can_verify;
+                self.column()
+                    .gap_1()
+                    .child(
+                        self.row()
+                            .flex_wrap()
+                            .child(format!("Twck {} is available", update.version))
+                            .when(can_install, |row| {
+                                row.child(
+                                    Button::new("install-update", "Update").primary().on_click(
+                                        cx.listener(|this, _, window, cx| {
+                                            this.install_update(window, cx)
+                                        }),
+                                    ),
+                                )
+                            })
+                            .child(
+                                Button::new("view-release", "View release")
+                                    .when(can_install, |button| {
+                                        button.variant(ButtonVariant::Ghost)
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let UpdateStatus::Available(update, _) =
+                                            &this.update_status
+                                        {
+                                            cx.open_url(&update.url);
+                                        }
+                                    })),
+                            ),
+                    )
+                    .when_some(error.as_ref(), |notice, error| {
+                        notice.child(
+                            div()
+                                .text_sm()
+                                .text_color(self.appearance.colors.error.hsla())
+                                .child(error.clone()),
+                        )
+                    })
+            }
+            UpdateStatus::Installing => self.setting_note("Downloading and installing update…"),
+            UpdateStatus::Installed(version) => {
+                self.row()
+                    .flex_wrap()
+                    .child(format!("Twck {version} installed. Restart to finish."))
+                    .child(
+                        Button::new("restart-updated", "Restart Twck")
+                            .primary()
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.restart_after_update(window, cx)
+                            })),
+                    )
+            }
+            _ => return None,
         };
-        Some(
-            self.row()
-                .flex_wrap()
-                .child(format!("Twck {} is available", update.version))
-                .child(
-                    Button::new("view-release", "View release").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            if let UpdateStatus::Available(update) = &this.update_status {
-                                cx.open_url(&update.url);
-                            }
-                        },
-                    )),
-                ),
-        )
+        Some(notice)
     }
 
     fn update_settings(&self, cx: &mut Context<Self>) -> Section {
@@ -1629,7 +1731,9 @@ impl Manager {
         let status = match &self.update_status {
             UpdateStatus::Checking => "Checking for updates…",
             UpdateStatus::Current => "No newer release found.",
-            UpdateStatus::Available(_) => "",
+            UpdateStatus::Available(..) | UpdateStatus::Installing | UpdateStatus::Installed(_) => {
+                ""
+            }
             UpdateStatus::Failed(message) => message,
         };
         self.settings_group("Updates")
@@ -1640,7 +1744,10 @@ impl Manager {
                     .child(format!("Installed version {}", updates::VERSION))
                     .child(
                         Button::new("check-for-updates", "Check for updates")
-                            .disabled(matches!(self.update_status, UpdateStatus::Checking))
+                            .disabled(
+                                matches!(self.update_status, UpdateStatus::Checking)
+                                    || self.update_pending_restart(),
+                            )
                             .on_click(
                                 cx.listener(|this, _, window, cx| {
                                     this.check_for_update(window, cx)
@@ -1651,6 +1758,7 @@ impl Manager {
             .child(
                 Switch::new("include-prereleases", self.preferences.include_prereleases)
                     .label("Include prereleases")
+                    .disabled(self.update_pending_restart())
                     .on_change(move |include, window, cx| {
                         let _ = view.update(cx, |this, cx| {
                             this.set_include_prereleases(include, window, cx);

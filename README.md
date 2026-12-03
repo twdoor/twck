@@ -22,7 +22,7 @@ The installer verifies the download, puts Twck in `~/.local/bin/twck`, and regis
 
 For portable use, download **Twck-x86_64.AppImage** from [GitHub Releases](https://github.com/twdoor/twck/releases). Make it executable and run it directly. The same file also takes CLI commands such as `./Twck-x86_64.AppImage list`. The AppImage is built on Ubuntu 24.04. It uses the host graphics stack, desktop portal, and FUSE support.
 
-Twck uses `curl` to check for updates when the graphical app opens and links to any newer release. **Settings → Updates** shows the installed version, lets you check again, and has an **Include prereleases** switch. Update a portable copy by replacing the downloaded file, or rerun the installer for an installed copy.
+Twck uses `curl` to check for updates when the graphical app opens. **Settings → Updates** shows the running version, lets you check again, and has an **Include prereleases** switch. When running an AppImage, choose **Update** to download and verify the new AppImage, then choose **Restart Twck** to use it. Twck replaces the AppImage at its current path, which requires write access to its directory. **View release** opens the release notes and manual downloads.
 
 ### Build from source
 

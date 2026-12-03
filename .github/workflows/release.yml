@@ -61,14 +61,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           flags=()
-          download="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          releases="https://github.com/$GITHUB_REPOSITORY/releases"
+          installer="$releases/latest/download/install.sh"
+          version_arg=""
           case "${GITHUB_REF_NAME%%+*}" in
-            *-*) flags+=(--prerelease) ;;
+            *-*)
+              flags+=(--prerelease)
+              installer="$releases/download/$GITHUB_REF_NAME/install.sh"
+              version_arg=" $GITHUB_REF_NAME"
+              ;;
           esac
           cat > "$RUNNER_TEMP/release-notes.md" <<EOF
-          Download **Twck-x86_64.AppImage** for portable use, or install Twck for your user account with:
+          Download **Twck-x86_64.AppImage** for portable use, or install or update Twck for your user account with:
 
-              curl -fsSLo install.sh $download/install.sh && sh install.sh $GITHUB_REF_NAME
+              curl -fsSLo install.sh $installer && sh install.sh$version_arg
           EOF
           gh release create "$GITHUB_REF_NAME" dist/Twck-x86_64.AppImage dist/SHA256SUMS install.sh \
             --verify-tag --generate-notes --notes-file "$RUNNER_TEMP/release-notes.md" "${flags[@]}"

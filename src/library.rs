@@ -242,6 +242,10 @@ impl Store {
         Ok(store)
     }
 
+    pub fn executable_path(&self) -> &Path {
+        &self.executable
+    }
+
     pub fn config_path(&self) -> PathBuf {
         self.config.join("config.toml")
     }

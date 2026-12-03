@@ -2,7 +2,7 @@
 set -eu
 
 if [ "${1:-}" = "--help" ]; then
-    printf 'Usage: sh install.sh [vVERSION]\nInstall the latest stable Twck release, or select a release tag.\n'
+    printf 'Usage: sh install.sh [vVERSION]\nInstall or update to the latest stable Twck release, or select a release tag.\n'
     exit 0
 fi
 
@@ -69,16 +69,18 @@ version=$("$stage/$asset" --version) || fail 'The downloaded AppImage could not 
 # Serialize replacement and desktop registration across installer invocations.
 exec 9<"$bin_dir"
 flock 9
+action=Installed
 if [ -e "$target" ] || [ -L "$target" ]; then
     [ -f "$target" ] || [ -L "$target" ] || fail "$target is not a file."
     ln -P -- "$target" "$stage/previous"
+    action=Updated
 fi
 rollback=true
 mv -fT -- "$stage/$asset" "$target"
 "$target" install-desktop || fail 'Desktop registration failed.'
 rollback=false
 
-printf 'Installed %s at %s\n' "$version" "$target"
+printf '%s %s at %s\n' "$action" "$version" "$target"
 case :$PATH: in
     *:"$bin_dir":*) ;;
     *) printf 'Add %s to your PATH to use twck from the terminal.\n' "$bin_dir" ;;
