@@ -39,6 +39,9 @@ use crate::{
 const QUICK_ADD_TITLE: &str = "Little Twck";
 
 pub fn run(store: Store, paths: Vec<PathBuf>) -> Result<()> {
+    if let Err(error) = store.refresh_desktop_icon() {
+        eprintln!("Could not update the Twck desktop icon: {error:#}");
+    }
     let startup_error = Rc::new(RefCell::new(None));
     let window_error = startup_error.clone();
     gpui_platform::application()

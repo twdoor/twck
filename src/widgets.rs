@@ -42,8 +42,8 @@ impl Asset for BrandIcon {
                 )
             };
             let svg = include_str!("../twck_albedo.svg")
-                .replace("#5F5F5F", &shade(95. / 255.))
-                .replace("#C2C2C2", &shade(194. / 255.));
+                .replace("#464646", &shade(70. / 255.))
+                .replace("#aaaaaa", &shade(170. / 255.));
             VectorIcon::rasterize(svg.as_bytes(), pixels)
         }
     }

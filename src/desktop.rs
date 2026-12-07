@@ -11,7 +11,7 @@ use crate::APP_NAME;
 
 // Keep the desktop ID stable for pinned launchers and MIME associations.
 pub const ID: &str = "io.github.twdoor.TwAppManager";
-pub const ICON: &[u8] = include_bytes!("../twck.svg");
+pub const ICON: &[u8] = include_bytes!("../twck_colored.svg");
 const X86_TYPE: &str = "application/x-twck-x86-executable";
 const FILE_TYPES: [&str; 4] = [
     "application/vnd.appimage",

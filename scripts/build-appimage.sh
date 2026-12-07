@@ -19,7 +19,7 @@ asset=Twck-x86_64.AppImage
 install -Dm755 "$binary" "$appdir/usr/bin/twck"
 install -Dm755 "$root/packaging/AppRun" "$appdir/AppRun"
 install -Dm644 "$root/packaging/twck.desktop" "$appdir/twck.desktop"
-install -Dm644 "$root/twck.svg" "$appdir/twck.svg"
+install -Dm644 "$root/twck_colored.svg" "$appdir/twck.svg"
 ln -s twck.svg "$appdir/.DirIcon"
 
 # Keep bundled libraries scoped to Twck so launched apps use their own libraries.

@@ -817,11 +817,7 @@ impl Store {
             &format!("X-TwAppManager-Id={}", desktop::ID),
             0o644,
         )?;
-        let icon = self
-            .applications
-            .with_file_name("icons")
-            .join("hicolor/scalable/apps")
-            .join(format!("{}.svg", desktop::ID));
+        let icon = self.desktop_icon_path();
         transaction.write(&icon, desktop::ICON, 0o644, icon.try_exists()?)?;
         let mime = self.applications.with_file_name("mime");
         let package = mime.join("packages").join(format!("{}.xml", desktop::ID));
@@ -842,6 +838,35 @@ impl Store {
         self.refresh_desktop_database();
         desktop::restore_file_defaults(defaults);
         Ok(path)
+    }
+
+    pub fn refresh_desktop_icon(&self) -> Result<()> {
+        // In-app updates replace the AppImage without running install-desktop.
+        let icon = self.desktop_icon_path();
+        if !icon
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.is_file() && metadata.len() == 4295)
+        {
+            return Ok(());
+        }
+        let _lock = self.lock()?;
+        if fs::read(&icon)?.starts_with(concat!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n",
+            "<svg version=\"1.1\" width=\"64\" height=\"64\" xmlns=\"http://www.w3.org/2000/svg\" shape-rendering=\"crispEdges\">\n",
+            "<rect x=\"10\" y=\"3\" width=\"4\" height=\"1\" fill=\"#3F3F74\" />\n",
+        ).as_bytes()) {
+            let mut transaction = Transaction::default();
+            transaction.write(&icon, desktop::ICON, 0o644, true)?;
+            transaction.commit();
+        }
+        Ok(())
+    }
+
+    fn desktop_icon_path(&self) -> PathBuf {
+        self.applications
+            .with_file_name("icons")
+            .join("hicolor/scalable/apps")
+            .join(format!("{}.svg", desktop::ID))
     }
 
     pub fn adopt_gear_lever(&self, desktop_ids: &[String]) -> Result<Vec<Entry>> {
