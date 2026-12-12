@@ -97,7 +97,11 @@ header {
   color: var(--body);
   font-weight: 500;
 }
-[data-theme="dark"] .brand img { background: white; border-radius: 9px }
+[data-theme="dark"] .brand img {
+  /* Match the pouch's side margins (3.2 of 128 SVG units) and stop the backing behind it. */
+  clip-path: inset(0 2.5% round 17%);
+  background: linear-gradient(var(--ink) 70%, transparent 70%);
+}
 header button { justify-content: center; border-radius: 9px; height: 38px; min-width: 38px }
 header button:hover, #sidebar a:hover { background: var(--surface); color: var(--accent) }
 #search {
