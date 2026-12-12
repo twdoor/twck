@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page.title | escape }} · {{ site.title }}</title>
+  <meta name="description" content="{{ page.description | escape }}">
+  <link rel="icon" type="image/svg+xml" href="{{ '/assets/twck.svg' | relative_url }}">
+  <script>
+    try {
+      document.documentElement.dataset.theme = localStorage.getItem('twck-theme')
+        || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="{{ '/assets/docs.css' | relative_url }}">
+  <script defer src="{{ '/assets/docs.js' | relative_url }}"></script>
+</head>
+<body>
+  {% assign guides = site.pages | where_exp: "p", "p.order" | sort: "order" %}
+  {% assign icons = '/assets/icons.svg' | relative_url %}
+  {% assign repo = 'https://github.com/' | append: site.repository %}
+  <a class="skip" href="#content">Skip to content</a>
+  <header>
+    <div class="topbar">
+      <button id="menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="sidebar" hidden>
+        <svg aria-hidden="true"><use href="{{ icons }}#menu"/></svg>
+      </button>
+      <a class="brand" href="{{ '/' | relative_url }}">
+        <img src="{{ '/assets/twck.svg' | relative_url }}" width="36" height="36" alt="">
+        Twck <span>Documentation</span>
+      </a>
+      <button id="search" aria-label="Search docs Ctrl K" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog" hidden>
+        <svg aria-hidden="true"><use href="{{ icons }}#search"/></svg>
+        <span>Search docs</span> <kbd>Ctrl K</kbd>
+      </button>
+      <a class="github" href="{{ repo }}" aria-label="Twck on GitHub">
+        <svg aria-hidden="true"><use href="{{ icons }}#github"/></svg>
+        <span>GitHub</span>
+        <svg aria-hidden="true"><use href="{{ icons }}#external"/></svg>
+      </a>
+      <button id="theme" aria-label="Toggle dark mode" hidden>
+        <svg aria-hidden="true"><use class="moon" href="{{ icons }}#moon"/><use class="sun" href="{{ icons }}#sun"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav id="sidebar" aria-label="Documentation">
+      {% for guide in guides %}
+        {% if guide.section != section %}
+          {% assign section = guide.section %}
+          <h2>{{ section }}</h2>
+        {% endif %}
+        <a href="{{ guide.url | relative_url }}"{% if page.url == guide.url %} aria-current="page"{% endif %}>
+          <svg aria-hidden="true"><use href="{{ icons }}#{{ guide.icon }}"/></svg>
+          {{ guide.title | escape }}
+        </a>
+        {% if guide.url == page.url %}
+          {% assign previous_index = forloop.index0 | minus: 1 %}
+          {% unless forloop.first %}{% assign previous = guides[previous_index] %}{% endunless %}
+          {% assign next = guides[forloop.index] %}
+        {% endif %}
+      {% endfor %}
+    </nav>
+
+    <main id="content">
+      {% if page.url == "/" %}
+        {{ content }}
+      {% else %}
+        <div class="guide">
+          <article>
+            <p class="category">{{ page.section }}</p>
+            <h1>{{ page.title | escape }}</h1>
+            <p class="lead">{{ page.description | escape }}</p>
+            {{ content }}
+            <nav class="pagination" aria-label="Other guides">
+              {% if previous %}
+                <a rel="prev" href="{{ previous.url | relative_url }}">
+                  <svg aria-hidden="true"><use href="{{ icons }}#arrow"/></svg>
+                  {{ previous.title | escape }}
+                </a>
+              {% endif %}
+              {% if next %}
+                <a rel="next" href="{{ next.url | relative_url }}">
+                  {{ next.title | escape }}
+                  <svg aria-hidden="true"><use href="{{ icons }}#arrow"/></svg>
+                </a>
+              {% endif %}
+            </nav>
+          </article>
+          <nav id="outline" aria-label="On this page" hidden><h2>On this page</h2></nav>
+        </div>
+      {% endif %}
+      <footer>
+        <a href="{{ repo }}/edit/main/docs/{{ page.path }}">Edit this page <svg aria-hidden="true"><use href="{{ icons }}#external"/></svg></a>
+        <a href="{{ repo }}/issues">Report an issue <svg aria-hidden="true"><use href="{{ icons }}#external"/></svg></a>
+      </footer>
+    </main>
+  </div>
+
+  <dialog id="finder" aria-label="Search documentation">
+    <form method="dialog">
+      <svg aria-hidden="true"><use href="{{ icons }}#search"/></svg>
+      <input id="query" type="search" aria-label="Search docs" placeholder="Search docs…" autocomplete="off" autofocus>
+      <button aria-label="Esc – Close search"><kbd>Esc</kbd></button>
+    </form>
+    <div id="results" aria-live="polite"></div>
+  </dialog>
+</body>
+</html>

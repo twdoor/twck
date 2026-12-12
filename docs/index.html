@@ -1,0 +1,50 @@
+---
+title: Overview
+section: Getting started
+order: 1
+icon: book
+description: Install and use Twck, a Linux app manager for AppImages, standalone executables, and web apps.
+---
+<section class="hero">
+  <div class="emblem">
+    <img src="assets/twck.svg" alt="The Twck joey tucked in its pouch">
+    <svg aria-hidden="true"><use href="assets/icons.svg#package"/></svg>
+    <svg aria-hidden="true"><use href="assets/icons.svg#globe"/></svg>
+    <svg aria-hidden="true"><use href="assets/icons.svg#terminal"/></svg>
+  </div>
+  <div class="hero-title">
+    <h1>Twck</h1>
+    <a class="version" href="https://github.com/twdoor/twck/releases/latest">{{ site.github.latest_release.tag_name | default: 'Releases' }}</a>
+  </div>
+  <p>Organize AppImages, standalone Linux programs, and web apps in one library.</p>
+  <div class="actions">
+    <a class="primary" href="quick-start.html">Get started <svg aria-hidden="true"><use href="assets/icons.svg#arrow"/></svg></a>
+    <a href="https://github.com/twdoor/twck/releases/latest/download/Twck-x86_64.AppImage">
+      <svg aria-hidden="true"><use href="assets/icons.svg#download"/></svg>Download AppImage
+    </a>
+  </div>
+</section>
+
+<section class="install">
+  <div class="section-title">
+    <h2>Quick install</h2>
+    <a href="installation.html">All install options <svg aria-hidden="true"><use href="assets/icons.svg#arrow"/></svg></a>
+  </div>
+  <p>Run this command to install or update Twck on x86-64 Linux.</p>
+  {% include install.html %}
+</section>
+
+<section class="explore">
+  <h2>Explore the docs</h2>
+  <div class="cards">
+    {% assign featured = site.pages | where_exp: "p", "p.summary" | sort: "order" %}
+    {% for guide in featured %}
+      <a href="{{ guide.url | relative_url }}">
+        <svg class="{{ guide.icon }}" aria-hidden="true"><use href="assets/icons.svg#{{ guide.icon }}"/></svg>
+        <svg aria-hidden="true"><use href="assets/icons.svg#arrow"/></svg>
+        <h3>{{ guide.title | escape }}</h3>
+        <p>{{ guide.summary | escape }}</p>
+      </a>
+    {% endfor %}
+  </div>
+</section>

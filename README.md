@@ -2,6 +2,8 @@
 
 Twck is a Linux desktop app, built with Rust and [Ely GPUI Components](https://github.com/ELY-Open-Source/Ely-GPUI-Components), for organizing AppImages, standalone x86-64 executables, and websites that open in a browser’s app mode. It creates a desktop launcher for each entry and can give each app a short command you can run from the terminal.
 
+[Read the documentation](https://twdoor.github.io/twck/) · [Add your first app](https://twdoor.github.io/twck/quick-start.html) · [Troubleshooting](https://twdoor.github.io/twck/troubleshooting.html)
+
 - [Install](#install)
 - [Manage apps](#manage-apps)
 - [Settings](#settings)
@@ -45,6 +47,10 @@ When upgrading from TW App Manager, the `install-desktop` step above updates the
 ### Publish a release
 
 Set the version in `Cargo.toml`, update `Cargo.lock`, and push a matching Git tag such as `v0.2.0`. The [release workflow](.github/workflows/release.yml) builds and tests Twck, then publishes the AppImage, checksum, and installer. A tag such as `v0.2.0-rc.1` publishes a prerelease.
+
+### Update the documentation
+
+GitHub Pages builds the site from [docs/](docs/) on `main` with Jekyll. Edit the Markdown guides there. Each guide’s `section`, `order`, and `icon` control the sidebar. A `summary` also features the guide on the homepage. The search index is built from the guides and their section headings.
 
 ## Manage apps
 
