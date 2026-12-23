@@ -1,7 +1,7 @@
 ---
 title: Import from Gear Lever
 section: User guide
-order: 6
+order: 7
 icon: import
 description: Transfer selected AppImage launchers to Twck while keeping their desktop IDs and file locations.
 ---

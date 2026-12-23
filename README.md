@@ -89,7 +89,7 @@ Search for a specific type such as `image/png` or `x-scheme-handler/https` to ch
 
 The terminal picker lists registered terminal emulators. Its preference applies to programs that use `xdg-terminal-exec` or read the XDG terminal list. Desktop shortcuts and programs with their own terminal settings may use a different app.
 
-To manage `BROWSER`, `TERMINAL`, `EXPLORER`, `EDITOR` or `VISUAL`, open the corresponding category and select the variable beside **Desktop default**. Type a command or choose **Use command** from an app, then **Save override**. [Environment overrides](docs/settings.md#environment-variables) apply to systemd user services at the next sign-in. Twck leaves your desktop and shell configuration untouched.
+To manage `BROWSER`, `TERMINAL`, `EXPLORER`, `EDITOR` or `VISUAL`, open the corresponding category and select the variable beside **Desktop default**. Type a command or choose **Use command** from an app, then **Save override**. [Environment overrides](docs/default-apps.md#environment-variables) apply to systemd user services at the next sign-in. Twck leaves your desktop and shell configuration untouched.
 
 ## Settings
 

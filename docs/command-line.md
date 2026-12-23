@@ -1,7 +1,7 @@
 ---
 title: Command line
 section: Reference
-order: 9
+order: 10
 icon: terminal
 summary: Import, list, and launch apps from the terminal.
 description: Use the twck command to manage local apps and launch any entry in your library.

@@ -1,7 +1,7 @@
 ---
 title: Troubleshooting
 section: Reference
-order: 12
+order: 13
 icon: help
 description: Fix common problems with the installer, desktop integration, and app launches.
 ---
@@ -39,6 +39,12 @@ Check **Settings → Web apps → Browser executable**. The initial path is `/us
 ## The AppImage or file picker won’t open
 
 Launch the AppImage from a terminal to see any errors. Check that the file is executable and your system supports FUSE and Vulkan. For a missing file picker, check that your desktop portal has a file chooser backend.
+
+## A default app or environment override didn’t apply
+
+Desktop file and link changes take effect immediately, though running applications may cache their previous choice until restarted. Terminal preferences in **Default apps** require `xdg-terminal-exec` or a program that reads `xdg-terminals.list`.
+
+Environment variable overrides (`$BROWSER`, `$TERMINAL`, `$EXPLORER`, `$EDITOR`, `$VISUAL`) are saved to `~/.config/environment.d/99-twck.conf` and apply to systemd user services at the next sign-in. If your systemd user manager stays running between logins (lingering enabled), run `systemctl --user daemon-reload` before signing out. If a mismatch warning persists after signing back in, check your shell startup files and compositor settings for another definition.
 
 ## Updates are unavailable
 

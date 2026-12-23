@@ -1,7 +1,7 @@
 ---
 title: Theme sync
 section: User guide
-order: 8
+order: 9
 icon: palette
 description: Let a theme generator supply Twck’s colors or share settings between configuration files.
 ---

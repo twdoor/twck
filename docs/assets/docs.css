@@ -257,11 +257,12 @@ footer a { color: var(--muted); gap: 4px }
 .install p { margin: 9px 0 15px }
 .install pre { margin: 0 }
 .install pre code::before { content: "$"; color: #b4a1ff; margin-right: 13px; font-weight: bold; user-select: none }
-.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 18px 0 }
+.cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; margin: 18px 0 }
 .cards a { padding: 22px; border: 1px solid var(--line); border-radius: 14px; color: var(--body) }
 .cards a:hover { border-color: var(--accent); box-shadow: 0 4px 16px #21166d0c }
 .cards svg:first-child { width: 42px; height: 42px; padding: 10px; border-radius: 11px; vertical-align: middle }
 .cards .apps { color: #6451df; background: #edeaff }
+.cards .defaults { color: #2266d6; background: #e6f0ff }
 .cards .settings { color: #078569; background: #def7ee }
 .cards .terminal { color: #c3581e; background: #ffecdb }
 .cards svg + svg { float: right; color: var(--muted); margin-top: 3px }

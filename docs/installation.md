@@ -39,7 +39,7 @@ The app checks GitHub Releases when it opens. To check manually, go to **Setting
 
 When an update is available, choose **Update**, then **Restart Twck**. Twck verifies the download and replaces the running AppImage. You need write access to its directory.
 
-You can also rerun the installer for the latest stable version. To select a specific [release](https://github.com/twdoor/twck/releases), pass its tag to the downloaded script, for example `sh install.sh v0.2.2`.
+You can also rerun the installer for the latest stable version. To select a specific [release](https://github.com/twdoor/twck/releases), pass its tag to the downloaded script, for example `sh install.sh v0.3.0`.
 
 ## Build from source
 

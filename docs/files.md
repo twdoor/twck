@@ -1,7 +1,7 @@
 ---
 title: Files & backups
 section: Reference
-order: 11
+order: 12
 icon: folder
 description: Find your library, back up your settings, and reconnect launchers after moving Twck.
 ---
@@ -19,6 +19,9 @@ Twck uses the directory name `tw-appmanager` so existing TW App Manager librarie
 | `~/.local/share/tw-appmanager/gear-lever-launchers/` | Original desktop files from Gear Lever |
 | `~/Applications/` | AppImages you chose to move to the default folder |
 | `~/.local/bin/` | Installed Twck executable and per-app terminal commands |
+| `~/.config/mimeapps.list` | XDG default file and link associations edited by [Default apps](default-apps.html) |
+| `~/.config/xdg-terminals.list` | Default terminal preference for `xdg-terminal-exec` |
+| `~/.config/environment.d/99-twck.conf` | Managed `$BROWSER`, `$TERMINAL`, `$EXPLORER`, `$EDITOR`, and `$VISUAL` overrides |
 
 If you set `XDG_CONFIG_HOME` or `XDG_DATA_HOME`, substitute those directories for `~/.config` and `~/.local/share` respectively.
 

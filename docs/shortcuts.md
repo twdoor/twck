@@ -1,7 +1,7 @@
 ---
 title: Keyboard shortcuts
 section: Reference
-order: 10
+order: 11
 icon: keyboard
 description: Use these shortcuts in the Twck desktop app.
 ---
@@ -11,7 +11,7 @@ description: Use these shortcuts in the Twck desktop app.
 | Keys | Action |
 | --- | --- |
 | <kbd>Ctrl</kbd> + <kbd>N</kbd> | Add an app. |
-| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Focus search in the library or [Default apps](settings.html#default-apps). |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Focus search in the library or [Default apps](default-apps.html). |
 | <kbd>Page Up</kbd> or <kbd>Page Down</kbd> | Scroll through file types, links or installed apps in Default apps. |
 | <kbd>Ctrl</kbd> + <kbd>B</kbd> | Collapse or expand the sidebar. |
 
