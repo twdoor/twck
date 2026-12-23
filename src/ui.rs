@@ -1,3 +1,6 @@
+mod default_apps;
+
+use default_apps::Defaults;
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -100,6 +103,7 @@ pub fn run(store: Store, paths: Vec<PathBuf>) -> Result<()> {
 
 enum Page {
     Library,
+    Defaults(Box<Defaults>),
     Edit(Box<Form>),
     Settings(Box<SettingsForm>),
     Remove {
@@ -793,6 +797,7 @@ impl Manager {
     fn set_busy(&mut self, busy: bool, cx: &mut Context<Self>) {
         self.busy = busy;
         let fields: &[_] = match &self.page {
+            Page::Defaults(page) => &[page.search(), &page.command],
             Page::Edit(form) => &[
                 &form.source,
                 &form.name,
@@ -996,6 +1001,7 @@ impl Manager {
         ];
         let view = cx.weak_entity();
         let settings = cx.weak_entity();
+        let defaults = cx.weak_entity();
         div()
             .relative()
             .flex()
@@ -1055,6 +1061,18 @@ impl Manager {
                     })),
             )
             .child(div().flex_1())
+            .child(
+                NavItem::new("defaults", IconName::ListChecks, "Default apps")
+                    .folded(collapsed)
+                    .active(matches!(self.page, Page::Defaults(_)))
+                    .on_click(move |window, cx| {
+                        let _ = defaults.update(cx, |this, cx| {
+                            if !this.busy {
+                                this.load_defaults(window, cx);
+                            }
+                        });
+                    }),
+            )
             .child(
                 NavItem::new("settings", IconName::Settings, "Settings")
                     .folded(collapsed)
@@ -2166,6 +2184,7 @@ impl Manager {
             return;
         }
         match &self.page {
+            Page::Defaults(page) if page.picking() => self.close_app_picker(window, cx),
             Page::Remove { .. } => {
                 if let Page::Remove { form, .. } = std::mem::replace(&mut self.page, Page::Library)
                 {
@@ -2193,10 +2212,23 @@ impl Manager {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy || event.is_held {
+        if self.busy {
             return;
         }
         let modifiers = event.keystroke.modifiers;
+        if !modifiers.modified()
+            && let Page::Defaults(page) = &self.page
+            && matches!(event.keystroke.key.as_str(), "pageup" | "pagedown")
+        {
+            page.scroll_page(event.keystroke.key == "pagedown");
+            window.prevent_default();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if event.is_held {
+            return;
+        }
         if event.keystroke.key == "escape" && !modifiers.modified() {
             self.shortcut("escape", window, cx);
             return;
@@ -2244,6 +2276,10 @@ impl Manager {
             "n" if !self.quick_add && matches!(self.page, Page::Library) => self.add(window, cx),
             "f" if !self.quick_add && matches!(self.page, Page::Library) => {
                 window.focus(&self.search.read(cx).focus().clone(), cx);
+            }
+            "f" if let Page::Defaults(page) = &self.page => {
+                window.focus(&page.search().read(cx).focus().clone(), cx);
+                cx.notify();
             }
             "enter" => match self.page {
                 Page::Edit(_) => self.save(false, window, cx),
@@ -2337,6 +2373,7 @@ impl Render for Manager {
         let body = match &self.page {
             Page::Library if self.quick_add => div().into_any_element(),
             Page::Library => self.library(width, window, cx).into_any_element(),
+            Page::Defaults(page) => self.default_apps(page, cx).into_any_element(),
             Page::Edit(form) => self.editor(form, cx).into_any_element(),
             Page::Settings(form) => self.settings(form, cx).into_any_element(),
             Page::Remove {
@@ -2407,7 +2444,17 @@ impl Render for Manager {
                                 .bg(self.appearance.colors.accent_primary.hsla()),
                         )
                     })
-                    .child(
+                    .child(if matches!(self.page, Page::Defaults(_)) {
+                        // Default apps owns its viewport. Nesting it in the page
+                        // scroller would give the virtual list unbounded height.
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_hidden()
+                            .p(px(self.appearance.layout.page_padding))
+                            .child(div().w(px(width)).h_full().mx_auto().child(body))
+                            .into_any_element()
+                    } else {
                         div()
                             .id("page-scroll")
                             .track_scroll(&self.scroll)
@@ -2421,8 +2468,9 @@ impl Render for Manager {
                                     .mx_auto()
                                     .on_scroll(cx.listener(Self::scroll_wheel))
                                     .child(body),
-                            ),
-                    )
+                            )
+                            .into_any_element()
+                    })
                     .when(self.quick_add, |this| this.child(self.import_footer(cx)))
                     .when(!self.quick_add, |this| {
                         this.when_some(self.toast.as_ref(), |this, toast| {

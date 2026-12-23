@@ -17,7 +17,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y desktop-file-utils shared-mime-info file patchelf \
-            libfontconfig1-dev libfreetype-dev libwayland-dev libxcb1-dev \
+            libglib2.0-dev libfontconfig1-dev libfreetype-dev libwayland-dev libxcb1-dev \
             libxkbcommon-dev libxkbcommon-x11-dev
           rustup toolchain install 1.95 --profile minimal
       - name: Build and test Twck

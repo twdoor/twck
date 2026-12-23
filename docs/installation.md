@@ -43,7 +43,7 @@ You can also rerun the installer for the latest stable version. To select a spec
 
 ## Build from source
 
-Use Rust 1.95 or later, a C compiler, and the GPUI development libraries. On Fedora these include `libxkbcommon-devel`, `libxkbcommon-x11-devel`, `libxcb-devel`, `fontconfig-devel`, `freetype-devel`, and `wayland-devel`. The graphical app needs Vulkan and a desktop portal with a file chooser.
+Use Rust 1.95 or later, a C compiler, and the GPUI development libraries. On Fedora these include `glib2-devel`, `libxkbcommon-devel`, `libxkbcommon-x11-devel`, `libxcb-devel`, `fontconfig-devel`, `freetype-devel`, and `wayland-devel`. The graphical app needs Vulkan and a desktop portal with a file chooser.
 
 ```sh
 git clone https://github.com/twdoor/twck.git

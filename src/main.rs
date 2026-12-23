@@ -2,6 +2,7 @@ mod appearance;
 mod appimage;
 mod color_picker;
 mod config;
+mod defaults;
 mod desktop;
 mod font_picker;
 mod icons;

@@ -6,6 +6,7 @@ Twck is a Linux desktop app, built with Rust and [Ely GPUI Components](https://g
 
 - [Install](#install)
 - [Manage apps](#manage-apps)
+- [Default apps](#default-apps)
 - [Settings](#settings)
 - [Theme sync](#theme-sync)
 - [Command-line usage](#command-line-usage)
@@ -30,7 +31,7 @@ Twck uses `curl` to check for updates when the graphical app opens. **Settings â
 
 Build on Linux with Rust 1.95 or later, a C compiler, and the GPUI development libraries. The graphical app needs a Vulkan-capable graphics stack and a desktop portal with a file chooser backend. Install `desktop-file-utils` and `shared-mime-info` to update the desktop launcher and file type databases.
 
-On Fedora, the build dependencies include `libxkbcommon-devel`, `libxkbcommon-x11-devel`, `libxcb-devel`, `fontconfig-devel`, `freetype-devel`, and `wayland-devel`.
+On Fedora, the build dependencies include `glib2-devel`, `libxkbcommon-devel`, `libxkbcommon-x11-devel`, `libxcb-devel`, `fontconfig-devel`, `freetype-devel`, and `wayland-devel`.
 
 ```sh
 git clone https://github.com/twdoor/twck.git
@@ -71,7 +72,7 @@ Drag the sidebar edge to change its width. Drag it inward past the labels to col
 | Shortcut | Action |
 | --- | --- |
 | `Ctrl+N` | Add an app from the library |
-| `Ctrl+F` | Focus library search |
+| `Ctrl+F` | Focus search in the library or Default apps |
 | `Ctrl+B` | Toggle the sidebar |
 | `Ctrl+Enter` | Save an app or keep the color preview |
 | `Enter` | Leave a single-line editor field, save when the page itself has focus, or confirm a font selection |
@@ -79,6 +80,16 @@ Drag the sidebar edge to change its width. Drag it inward past the labels to col
 | `Escape` | Close a picker or go back from the editor or settings |
 
 The editor stores the full multiline description. Menu launchers show it as a single-line desktop comment.
+
+## Default apps
+
+Open **Default apps** in the sidebar to choose your browser, file manager, terminal, email or calendar app, text editor, document viewer, media players, or archive manager. The picker searches desktop launchers registered with Linux, including apps installed outside Twck. Select **Set default** to save for your account.
+
+Search for a specific type such as `image/png` or `x-scheme-handler/https` to change only that association. **Varies by type** means you can review the current choices before replacing the group. The browser for Twck web apps remains separate under **Settings â†’ Web apps**.
+
+The terminal picker lists registered terminal emulators. Its preference applies to programs that use `xdg-terminal-exec` or read the XDG terminal list. Desktop shortcuts and programs with their own terminal settings may use a different app.
+
+To manage `BROWSER`, `TERMINAL`, `EXPLORER`, `EDITOR` or `VISUAL`, open the corresponding category and select the variable beside **Desktop default**. Type a command or choose **Use command** from an app, then **Save override**. [Environment overrides](docs/settings.md#environment-variables) apply to systemd user services at the next sign-in. Twck leaves your desktop and shell configuration untouched.
 
 ## Settings
 

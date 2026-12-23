@@ -1025,10 +1025,13 @@ impl Store {
 
     fn write_launcher(&self, transaction: &mut Transaction, app: &Entry) -> Result<()> {
         let mut exec = desktop::exec(&self.executable, &["launch", &app.id])?;
+        // Default handlers receive the selected files or links through the launcher.
+        // Keep the field code from an adopted desktop entry when it has one.
         if let Some(code) = app
             .launcher
             .as_ref()
             .and_then(|launcher| launcher.field_code.as_deref())
+            .or_else(|| app.target.path().map(|_| "%U"))
         {
             ensure!(
                 matches!(code, "%f" | "%F" | "%u" | "%U"),
@@ -1380,6 +1383,16 @@ mod removal_tests {
         store
             .save(Draft::new(Kind::Native, executable.display().to_string()))
             .unwrap()
+    }
+
+    #[test]
+    fn native_launcher_forwards_files_and_links_after_the_argument_separator() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_store(home.path());
+        let entry = add_native(&store, &home.path().join("tools"), "viewer");
+        let file = fs::read_to_string(store.launcher_path(&entry)).unwrap();
+        let exec = file.lines().find(|line| line.starts_with("Exec=")).unwrap();
+        assert!(exec.ends_with(&format!(" launch {} -- %U", entry.id)));
     }
 
     #[test]
